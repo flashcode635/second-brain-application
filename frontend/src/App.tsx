@@ -8,6 +8,7 @@ import BrainPage from "./pages/Brainpage";
 import { ProtectedRoute } from "./components/protectroutes";
 import { authClient } from "./authClient";
 import {NotFoundPage} from "@/pages/error";
+import LegalPage from "./pages/legal";
 
 
 
@@ -23,7 +24,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<HomePage />} />
-
+          {/* <Route path="/this" element={<Dashboard />} ></Route> */}
           <Route element={<ProtectedRoute isAllowed={isLoggedIn} />}>
             <Route path="/dashboard" element={<Dashboard />} >
 
@@ -37,6 +38,7 @@ export default function App() {
           </Route>
 
           <Route path="/brain/:link" element={<BrainPage />} />
+          <Route path="/legal" element={<LegalPage />} />
 
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

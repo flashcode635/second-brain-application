@@ -42,15 +42,20 @@ async function generateUsernameFromEmail(email: string) {
 export const auth = betterAuth({
     baseURL: backend_url,
     secret: better_auth_secret,
-    trustedOrigins: allowed_frontend_urls,
-     advanced: {
+    trustedOrigins: allowed_frontend_urls, // Ensure karo FE_URL is array mein hai
+    
+    advanced: {
         useSecureCookies: isProduction,
         defaultCookieAttributes: {
             secure: isProduction,
-            sameSite: isProduction ? "none" : "lax",
-            partitioned: isProduction,
+            // RED FLAG FIX 1: OAuth redirect ke liye "lax" best hai, "none" mat use karo
+            sameSite: "lax", 
+            
+            // RED FLAG FIX 2: 'partitioned' hata do. Ye OAuth state cookies ke liye 
+            // unnecessary hai aur browsers mein cookie block kar deta hai.
         },
     },
+    
     database: mongodbAdapter(db, { client }),
     user: {
         modelName: "users",
@@ -80,5 +85,4 @@ export const auth = betterAuth({
             },
         },
     },
-   
 });

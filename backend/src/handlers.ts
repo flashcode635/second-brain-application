@@ -110,27 +110,36 @@ export const DeleteContentHandler: RequestHandler = async(req,res)=>{
     if (!req.userId) return res.status(401).json({ message: "You are not logged in" });
     await connectDB();
     const settings = await SettingsModel.findOne({ userId: req.userId });
-    return res.status(200).json({ theme: settings?.theme ?? "light" });
+    return res.status(200).json({
+      theme: settings?.theme ?? "light",
+      hasSavedTheme: settings?.hasSavedTheme ?? Boolean(settings),
+      showContentTypeFilter: settings?.showContentTypeFilter ?? true,
+    });
   };
 
   const SettingsUpdate = z.object({
-    theme: z.enum(["light", "dark"]),
-  });
+    theme: z.enum(["light", "dark"]).optional(),
+    showContentTypeFilter: z.boolean().optional(),
+  }).refine(({ theme, showContentTypeFilter }) => theme !== undefined || showContentTypeFilter !== undefined);
 
   export const UpdateSettingsHandler: RequestHandler = async (req, res) => {
     if (!req.userId) return res.status(401).json({ message: "You are not logged in" });
+    const update = SettingsUpdate.safeParse(req.body);
+    if (!update.success) return res.status(400).json({ message: "Invalid settings update" });
+
     try {
-      const { theme } = SettingsUpdate.parse(req.body);
       await connectDB();
       const settings = await SettingsModel.findOneAndUpdate(
         { userId: req.userId },
-        { theme },
-        { upsert: true, new: true }
+        update.data.theme === undefined
+          ? { $set: update.data, $setOnInsert: { hasSavedTheme: false } }
+          : { $set: { ...update.data, hasSavedTheme: true } },
+        { upsert: true, returnDocument: "after", runValidators: true }
       );
-      return res.status(200).json({ theme: settings.theme });
+      return res.status(200).json({ theme: settings.theme, showContentTypeFilter: settings.showContentTypeFilter });
     } catch (error) {
       console.error("Update settings error:", error);
-      return res.status(400).json({ message: "Failed to update settings" });
+      return res.status(500).json({ message: "Failed to update settings" });
     }
   };
 

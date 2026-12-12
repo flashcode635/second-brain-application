@@ -67,6 +67,7 @@ const InputBox: React.FC<InputBoxProps> = ({ onClose, editItem }) => {
     // CHANGE: Get triggerRefresh function from Zustand store
     // This will be called after successfully adding content to refresh the dashboard
     const triggerRefresh = useDashboardStore((state) => state.triggerRefresh);
+    const selectedCategory = useDashboardStore((state) => state.selectedCategory);
     // for alert popups:-
     //tells message to alert
     const [alertMessage, setAlertMessage] = useState(''); 
@@ -75,11 +76,16 @@ const InputBox: React.FC<InputBoxProps> = ({ onClose, editItem }) => {
 
     const [detectedType, setDetectedType] = useState<DetectedContentType | null>(editItem?.type ?? null)
 
-    const initialCategory = editItem?.tags?.find((tag) =>
-        CATEGORY_OPTIONS.some((option) => option.toLowerCase() === tag.toLowerCase())
-    ) ?? ""
-    const [category, setCategory] = useState(initialCategory)
-    const manualTagsInitial = editItem?.tags?.filter((tag) => tag.toLowerCase() !== initialCategory.toLowerCase()) ?? []
+    const existingCategoryTag = editItem?.tags?.find((tag) =>
+        CATEGORY_OPTIONS.some((option) => option.toLowerCase() === tag.trim().toLowerCase())
+    )
+    const initialCategory = existingCategoryTag
+        ? CATEGORY_OPTIONS.find((option) => option.toLowerCase() === existingCategoryTag.trim().toLowerCase()) ?? ""
+        : ""
+    const [category, setCategory] = useState<string>(() => isEditing
+        ? initialCategory
+        : CATEGORY_OPTIONS.find((option) => option === selectedCategory) ?? "")
+    const manualTagsInitial = editItem?.tags?.filter((tag) => tag.trim().toLowerCase() !== initialCategory.toLowerCase()) ?? []
 
     // per-field validation errors shown as red glow + suggestion below the field
     const [fieldErrors, setFieldErrors] = useState<{ title?: string; link?: string; tags?: string }>({})
@@ -210,12 +216,12 @@ const InputBox: React.FC<InputBoxProps> = ({ onClose, editItem }) => {
            
 
             <div 
-            className="theme-surface w-full max-w-md mx-auto rounded-2xl 
+            className="theme-surface inset-x-4 max-h-[calc(100dvh-2rem)] max-w-md mx-auto overflow-y-auto rounded-2xl
             shadow-2xl px-7 py-6 flex flex-col fixed
             gap-4 border border-slate-100">             
               {/* closing button */}
                 <div className=" flex justify-end-safe h-7.5 text-stone-500/90 w-fit top-2 right-3 absolute">
-                    <button className="hover:cursor-pointer" onClick={onClose}>
+                    <button type="button" aria-label="Close content form" className="hover:cursor-pointer" onClick={onClose}>
 
                                 <CancelIcon/>
                     </button>
@@ -310,7 +316,7 @@ const InputBox: React.FC<InputBoxProps> = ({ onClose, editItem }) => {
                 </div>
             </div>
 
-                <ButtonElement variant="primary" size="lg"
+                <ButtonElement variant="primary" size="lg" className={isEditing ? undefined : "action-press"}
                 onClickfn={addContent} text={isEditing ? "Save Changes" : "Add Content"}/>
 
             </div>

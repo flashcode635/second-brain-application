@@ -7,7 +7,7 @@ backend/dist
 .junie/
 # Environment variables
 .env
-
+plans/
 # .env.local
 # .env.development.local
 # .env.test.local

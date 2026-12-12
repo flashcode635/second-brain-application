@@ -18,6 +18,15 @@ export interface CardProps{
     onDeleted?: () => void
     onEdit?: () => void
 }
+
+export const CONTENT_TYPE_OPTIONS = {
+  document: "Documents",
+  youtube: "YouTube",
+  linkedIn: "LinkedIn",
+  twitter: "X / Twitter",
+  instagram: "Instagram",
+  reddit: "Reddit",
+} satisfies Record<CardProps["type"], string>;
 // common className for input fields
 export const className = "p-3 py-2.5 rounded-lg outline-none transition-all cursor-pointer w-fit"
 
@@ -36,7 +45,7 @@ export const SETTINGS = "/app/v1/settings"
 
 
 // categories used by the sidebar "spaces" nav and the content category selector
-export const CATEGORY_OPTIONS = ["Research", "Inspirations", "Personal", "Projects", "Reading List"];
+export const CATEGORY_OPTIONS = ["Research", "Inspirations", "Personal", "Projects", "Reading List"] as const;
 
 export const MOBILE_BREAKPOINT = 768;
 export const MIN_SIDEBAR_WIDTH = 76;

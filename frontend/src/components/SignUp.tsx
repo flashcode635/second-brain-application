@@ -32,7 +32,11 @@ export default function SignUp() {
     async function signUpWithGoogle() {
         // The OAuth callback is handled on the backend's origin, so this must be an
         // absolute URL back to the frontend — a relative path would resolve there instead.
-        await authClient.signIn.social({ provider: "google", callbackURL: `${window.location.origin}/dashboard` });
+        await authClient.signIn.social({
+    provider: "google",
+    callbackURL: `${window.location.origin}/dashboard`,
+    errorCallbackURL: `${window.location.origin}/signin?error=google`,
+});
     }
 
     return (

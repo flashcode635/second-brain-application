@@ -21,7 +21,7 @@ app.use(cors(
     "http://localhost:5173",
     "http://192.168.1.10:5173"],
    credentials: true, // needed because get-session relies on cookies
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
 }
 ));

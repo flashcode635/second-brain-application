@@ -4,7 +4,23 @@ import { useDashboardStore, type ThemeMode } from "../store";
 import { CancelIcon } from "@/components/svg/cancelicon";
 import { authClient } from "../authClient";
 
-type SettingsTab = "general" | "theme" | "notifications" | "account";
+type SettingsTab = "dashboard" | "theme" | "account";
+
+export type ThemeSyncStatus = "loading" | "ready" | "saving" | "load-error" | "save-error";
+
+type ThemeSettingsProps = {
+    themeStatus: ThemeSyncStatus;
+    onThemeChange: (theme: ThemeMode) => Promise<void>;
+};
+
+type DashboardSettingsProps = {
+    showContentTypeFilter: boolean;
+    filterSaving: boolean;
+    filterSaveFailed: boolean;
+    onFilterVisibilityChange: (visible: boolean) => Promise<void>;
+};
+
+type SettingsPageProps = ThemeSettingsProps & DashboardSettingsProps;
 
 type TabDefinition = {
     id: SettingsTab;
@@ -13,17 +29,15 @@ type TabDefinition = {
 };
 
 const tabs: TabDefinition[] = [
-    { id: "general", label: "General", description: "Your workspace preferences" },
     { id: "theme", label: "Theme", description: "Make the space feel like yours" },
-    { id: "notifications", label: "Notifications", description: "Choose what reaches you" },
+    { id: "dashboard", label: "Dashboard", description: "Choose which controls appear above your cards" },
     { id: "account", label: "Account", description: "Profile and security" },
 ];
 
 function SettingsIcon({ tab }: { tab: SettingsTab }) {
     const paths: Record<SettingsTab, string> = {
-        general: "M4 6h16M4 12h16M4 18h16",
+        dashboard: "M3 4h18M6 10h12M10 16h4",
         theme: "M12 3a9 9 0 1 0 9 9M12 3v9h9",
-        notifications: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
         account: "M20 21a8 8 0 0 0-16 0M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
     };
 
@@ -34,13 +48,15 @@ function SettingsIcon({ tab }: { tab: SettingsTab }) {
     );
 }
 
-function Toggle({ checked = false, onClick }: { checked?: boolean; onClick?: () => void }) {
+function Toggle({ label, checked, disabled, onClick }: { label: string; checked: boolean; disabled: boolean; onClick: () => void }) {
     return (
         <button
             type="button"
             onClick={onClick}
+            aria-label={label}
             aria-pressed={checked}
-            className={`flex h-6 w-11 items-center rounded-full p-1 transition-colors ${checked ? "bg-black" : "bg-border-strong"}`}
+            disabled={disabled}
+            className={`flex h-6 w-11 items-center rounded-full p-1 transition-colors disabled:opacity-60 ${checked ? "bg-black" : "bg-border-strong"}`}
         >
             <span className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${checked ? "translate-x-5" : "translate-x-0"}`} />
         </button>
@@ -59,9 +75,16 @@ function OptionRow({ label, description, children }: { label: string; descriptio
     );
 }
 
-function ThemeSettings() {
+function ThemeSettings({ themeStatus, onThemeChange }: ThemeSettingsProps) {
     const theme = useDashboardStore((state) => state.theme);
-    const setTheme = useDashboardStore((state) => state.setTheme);
+    const busy = themeStatus === "loading" || themeStatus === "saving";
+    const message = {
+        loading: "Loading your account theme…",
+        ready: "",
+        saving: "Syncing your theme…",
+        "load-error": "Couldn’t load your account theme. Using this browser’s theme.",
+        "save-error": "Theme saved in this browser. Account sync failed.",
+    }[themeStatus];
 
     return (
         <SettingsSection title="Theme" description="Shape the way your second brain looks and feels.">
@@ -69,7 +92,8 @@ function ThemeSettings() {
                 <select
                     className="theme-input rounded-md px-3 py-2 text-sm"
                     value={theme}
-                    onChange={(event) => setTheme(event.target.value as ThemeMode)}
+                    onChange={(event) => void onThemeChange(event.target.value as ThemeMode)}
+                    disabled={busy}
                     aria-label="Interface theme"
                 >
                     <option value="light">Light</option>
@@ -77,8 +101,37 @@ function ThemeSettings() {
                 </select>
             </OptionRow>
             <OptionRow label="Dark mode" description="Quickly toggle dark mode on or off.">
-                <Toggle checked={theme === "dark"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")} />
+                <Toggle label="Dark mode" checked={theme === "dark"} disabled={busy} onClick={() => void onThemeChange(theme === "dark" ? "light" : "dark")} />
             </OptionRow>
+            <p role="status" className={message ? "mt-3 text-sm text-text-secondary" : "sr-only"}>{message}</p>
+            {themeStatus === "save-error" && (
+                <button type="button" onClick={() => void onThemeChange(theme)} className="mt-2 rounded-md border border-border px-3 py-2 text-sm">
+                    Retry sync
+                </button>
+            )}
+        </SettingsSection>
+    );
+}
+
+function DashboardSettings({
+    loading,
+    showContentTypeFilter,
+    filterSaving,
+    filterSaveFailed,
+    onFilterVisibilityChange,
+}: DashboardSettingsProps & { loading: boolean }) {
+    return (
+        <SettingsSection title="Dashboard" description="Choose which controls appear above your cards.">
+            <OptionRow label="Content type filter" description="Show the dropdown for Documents, YouTube, and other content types.">
+                <Toggle
+                    label="Content type filter"
+                    checked={showContentTypeFilter}
+                    disabled={loading || filterSaving}
+                    onClick={() => void onFilterVisibilityChange(!showContentTypeFilter)}
+                />
+            </OptionRow>
+            {filterSaving && <p className="mt-2 text-sm text-text-secondary" role="status">Saving preference…</p>}
+            {filterSaveFailed && <p className="mt-2 text-sm theme-alert-error" role="alert">Couldn’t save your preference. Please try again.</p>}
         </SettingsSection>
     );
 }
@@ -93,6 +146,7 @@ function AccountSettings() {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [signingOut, setSigningOut] = useState(false);
+    const [signOutError, setSignOutError] = useState("");
 
     useEffect(() => {
         setUsername(user?.username ?? "");
@@ -100,40 +154,61 @@ function AccountSettings() {
 
     async function saveUsername() {
         const trimmed = username.trim();
-        if (!trimmed || trimmed === user?.username) {
+        if (!trimmed) {
+            setError("Enter a username.");
+            return;
+        }
+        if (trimmed === user?.username) {
             setEditing(false);
-            setUsername(user?.username ?? "");
+            setUsername(user.username);
+            setError("");
             return;
         }
         setSaving(true);
         setError("");
-        const { error: updateError } = await authClient.updateUser({ username: trimmed });
-        setSaving(false);
-        if (updateError) {
-            setError(updateError.message || "Failed to update username");
-            return;
+        try {
+            const { error: updateError } = await authClient.updateUser({ username: trimmed });
+            if (updateError) {
+                setError(updateError.message || "Failed to update username.");
+                return;
+            }
+            setEditing(false);
+        } catch {
+            setError("Failed to update username.");
+        } finally {
+            setSaving(false);
         }
-        setEditing(false);
     }
 
     async function signOut() {
         setSigningOut(true);
+        setSignOutError("");
         try {
-            await authClient.signOut();
-        } finally {
+            const { error: authError } = await authClient.signOut();
+            if (authError) {
+                setSignOutError(authError.message || "Failed to sign out. Please try again.");
+                return;
+            }
+            const { isSetting, toggleSettings } = useDashboardStore.getState();
+            if (isSetting) toggleSettings();
             navigate("/signin", { replace: true });
+        } catch {
+            setSignOutError("Failed to sign out. Please try again.");
+        } finally {
+            setSigningOut(false);
         }
     }
 
     return (
         <SettingsSection title="Account" description="Manage the details that keep your workspace yours.">
             <div className="border-b border-border py-5">
-                <span className="text-sm font-medium">Display name</span>
+                <label htmlFor="settings-username" className="text-sm font-medium">Username</label>
                 <div className="mt-2 flex items-center gap-2">
                     <input
+                        id="settings-username"
                         className="theme-input block w-full min-w-0 rounded-md px-3 py-2 disabled:opacity-60"
                         value={username}
-                        disabled={!editing}
+                        disabled={!editing || saving}
                         onChange={(event) => setUsername(event.target.value)}
                         placeholder="Your username"
                     />
@@ -154,7 +229,8 @@ function AccountSettings() {
                                     setUsername(user?.username ?? "");
                                     setError("");
                                 }}
-                                className="shrink-0 rounded-md border border-border px-3 py-2 text-sm"
+                                disabled={saving}
+                                className="shrink-0 rounded-md border border-border px-3 py-2 text-sm disabled:opacity-60"
                             >
                                 Cancel
                             </button>
@@ -169,47 +245,21 @@ function AccountSettings() {
                         </button>
                     )}
                 </div>
-                {error && <p className="mt-2 text-xs theme-alert-error">{error}</p>}
+                {error && <p role="alert" className="mt-2 text-xs theme-alert-error">{error}</p>}
             </div>
-            <OptionRow label="Sign-in security" description="Your account is protected with secure authentication.">
-                <button type="button" className="text-sm font-medium underline underline-offset-4">Review</button>
-            </OptionRow>
             <OptionRow label="Sign out" description="End your session on this device.">
                 <button
                     type="button"
                     onClick={signOut}
-                    disabled={signingOut}
+                    disabled={signingOut || saving}
                     className="theme-alert-error rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-red-50 disabled:opacity-60"
                 >
                     {signingOut ? "Signing out…" : "Sign out"}
                 </button>
             </OptionRow>
+            {signOutError && <p role="alert" className="mt-2 text-xs theme-alert-error">{signOutError}</p>}
         </SettingsSection>
     );
-}
-
-export function SettingsSwitcher({ value }: { value: SettingsTab }) {
-    switch (value) {
-        case "theme":
-            return <ThemeSettings />;
-        case "notifications":
-            return (
-                <SettingsSection title="Notifications"  description="Decide which updates deserve your attention.">
-                    <OptionRow label="New content reminders" description="Get a gentle reminder when it is time to revisit your brain."><Toggle checked /></OptionRow>
-                    <OptionRow label="Weekly digest" description="Receive a summary of what you have saved this week."><Toggle /></OptionRow>
-                </SettingsSection>
-            );
-        case "account":
-            return <AccountSettings />;
-        case "general":
-        default:
-            return (
-                <SettingsSection title="General" description="Set the basics for how you organize your saved ideas.">
-                    <OptionRow label="Auto-save links" description="Save new links as soon as they are added."><Toggle checked /></OptionRow>
-                    <OptionRow label="Default space" description="Choose where new content should appear."><button type="button" className="rounded-md border border-border px-3 py-2 text-sm">Personal</button></OptionRow>
-                </SettingsSection>
-            );
-    }
 }
 
 function SettingsSection({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
@@ -223,8 +273,8 @@ function SettingsSection({ title, description, children }: { title: string; desc
     );
 }
 
-export function SettingsPage() {
-    const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+export function SettingsPage({ themeStatus, onThemeChange, ...dashboardSettings }: SettingsPageProps) {
+    const [activeTab, setActiveTab] = useState<SettingsTab>("theme");
     const closeSettings = useDashboardStore((state) => state.toggleSettings);
     // const activeTabDetails = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
 
@@ -258,7 +308,9 @@ export function SettingsPage() {
                     <CancelIcon/>
                 </button>
                 <main className="min-h-0 flex-1 overflow-y-auto bg-surface px-5 py-6 sm:px-8 sm:py-8 md:px-12 md:py-10 ">
-                    <SettingsSwitcher value={activeTab} />
+                    {activeTab === "theme" && <ThemeSettings themeStatus={themeStatus} onThemeChange={onThemeChange} />}
+                    {activeTab === "dashboard" && <DashboardSettings loading={themeStatus === "loading"} {...dashboardSettings} />}
+                    {activeTab === "account" && <AccountSettings />}
                 </main>
             </div>
         </section>

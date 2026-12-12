@@ -198,7 +198,7 @@ export default function Authentication({
                                     <button
                                         type="button"
                                         onClick={onGoogle}
-                                        className="flex w-full items-center justify-center gap-3 rounded-lg border py-2.5 text-sm font-medium transition-colors hover:bg-black/3"
+                                        className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-lg border py-2.5 text-sm font-medium transition-colors hover:bg-black/3"
                                         style={{ borderColor: "var(--line)", color: "var(--ink)" }}
                                     >
                                         <GoogleIcon />

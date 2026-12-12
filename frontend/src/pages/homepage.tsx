@@ -207,7 +207,7 @@ const footerColumns = [
   },
   {
     title: 'Resources',
-    links: [{ title: 'Tutorials' }, { title: "Privacy Policy" }, { title: "Terms of Service" }],
+    links: [{ title: 'Tutorials' }, { title: "Privacy Policy", link: "/legal#privacy" }, { title: "Terms of Service", link: "/legal#terms" }],
   },
   {
     title: 'Contact',

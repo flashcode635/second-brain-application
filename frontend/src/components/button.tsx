@@ -32,6 +32,8 @@ export interface ButtonProps {
   onClickfn?: () => void;
   loading?: boolean;
   full?: boolean;
+  className?: string;
+  ariaLabel?: string;
 }
 
 export default function ButtonElement({
@@ -43,6 +45,8 @@ export default function ButtonElement({
   onClickfn,
   loading,
   full,
+  className: extraClassName,
+  ariaLabel,
 }: ButtonProps) {
   // Combine all class pieces, filtering out any that don't apply.
   const className = [
@@ -51,12 +55,13 @@ export default function ButtonElement({
     sizeStyles[size],
     loading && "opacity-60",
     full ? "w-full" : "w-auto",
+    extraClassName,
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <button onClick={onClickfn} className={className}>
+    <button onClick={onClickfn} className={className} aria-label={ariaLabel}>
       {startIcon}
       <p>{text}</p>
       {endIcon}

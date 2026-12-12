@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { InstagramEmbed, RedditEmbed } from "./Embeddings/oembed";
 import { DocumentEmbedding } from "./Embeddings/documentEmbedding";
 
-const Embedd = ({ type, url, description }: { type: string, url: string, description?: string }) => {
+const Embedd = ({ type, url, description, title }: { type: string, url: string, description?: string, title?: string }) => {
     return (
         <>
             {type == "linkedIn" && <div id={type} key={`${url}`}><LinkedInEmbedding url={url} /></div>}
@@ -20,7 +20,7 @@ const Embedd = ({ type, url, description }: { type: string, url: string, descrip
             {type == "twitter" && <div id={type} key={`${url}`}><TwitterEmbedding url={url} /></div>}
             {type=="instagram" && <div id={type} key={`${url}`}> <InstagramEmbed url={url} /> </div>}
             {type=="reddit" && <div id={type} key={`${url}`}> <RedditEmbed url={url} /> </div>}
-            {type=="document" && <div id={type} key={`${url}`}> <DocumentEmbedding url={url} description={description} /> </div>}
+            {type=="document" && <div id={type} key={`${url}`}> <DocumentEmbedding url={url} description={description} title={title} /> </div>}
         </>
     )
 }
@@ -74,7 +74,7 @@ export const CardComponent = ({ type, heading, tags, url, description, onDeleted
 
     return (
         <div
-            className={`group relative theme-surface mb-4 flex flex-col rounded-2xl border border-border p-5 transition-all duration-300 ease-out ${
+            className={`group relative theme-surface mb-4 flex max-w-full flex-col rounded-2xl border border-border p-5 transition-all duration-300 ease-out ${
                 isHovered
                     ? "-translate-y-0.5 shadow-[0_12px_32px_rgba(0,0,0,0.12),0_4px_8px_rgba(0,0,0,0.08)]"
                     : "translate-y-0 shadow-[0_2px_8px_rgba(0,0,0,0.06)]"
@@ -88,8 +88,8 @@ export const CardComponent = ({ type, heading, tags, url, description, onDeleted
                 className="mb-3 overflow-hidden rounded-xl"
                 style={{ height: embedHeight }}
             >
-                <div className="flex h-full items-center justify-center overflow-hidden rounded-xl shadow-[0_4px_16px_rgba(0,0,0,0.1)]">
-                    <Embedd type={type} url={url} description={description} />
+                <div className="flex h-full items-center justify-center overflow-hidden rounded-xl shadow-[0_4px_16px_rgba(0,0,0,0.1)] [&>div]:max-w-full [&_iframe]:max-w-full">
+                    <Embedd type={type} url={url} description={description} title={heading} />
                 </div>
             </div>
 
@@ -111,7 +111,7 @@ export const CardComponent = ({ type, heading, tags, url, description, onDeleted
                         aria-label="More options"
                         aria-haspopup="menu"
                         aria-expanded={menuOpen}
-                        className={`flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary transition-all duration-200 hover:bg-hover ${
+                        className={`flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary transition-all duration-200 hover:bg-hover focus-visible:scale-100 focus-visible:opacity-100 pointer-coarse:scale-100 pointer-coarse:opacity-100 ${
                             isHovered || menuOpen ? "scale-100 opacity-100" : "scale-[0.8] opacity-0"
                         }`}
                     >

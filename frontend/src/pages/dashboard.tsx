@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { BookOpen, SearchX } from "lucide-react";
 import ButtonElement from "../components/button";
 import { PlusIcon } from "../components/svg/plusicon";
 import { ShareIcon } from "../components/svg/shareicon";
@@ -8,15 +9,17 @@ import "../App.css";
 import { SearchIcon } from "@svg/gridIcons";
 import SidebarComponent from "../components/sidebarcomponent";
 import { CreateContentModel, type EditableContentItem } from "../components/createContentModel";
-import { useDashboardStore } from "../store";
-import { CONTENT } from "../config";
+import { useDashboardStore, type ThemeMode } from "../store";
+import { CONTENT, CONTENT_TYPE_OPTIONS, SETTINGS, type CardProps } from "../config";
 import api from "../api";
+import { authClient } from "../authClient";
 import { CustomAlert } from "../components/customAlert";
-import { SettingsPage } from "./settingspage";
+import { SettingsPage, type ThemeSyncStatus } from "./settingspage";
+import { ContentTypeFilter } from "../components/contentTypeFilter";
 
 interface ContentItem {
   _id: string;
-  type: 'linkedIn' | 'youtube' | 'twitter' | 'instagram' | 'reddit' | 'document';
+  type: CardProps["type"];
   title: string;
   link: string;
   description?: string;
@@ -26,36 +29,141 @@ interface ShareResponse {
   link?: string;
   message: string;
 }
+type AccountSettingsResponse = {
+  theme: ThemeMode;
+  hasSavedTheme: boolean;
+  showContentTypeFilter: boolean;
+};
+
+const SETTINGS_REQUEST_TIMEOUT = 10_000;
+const SPACE_DESCRIPTIONS: Record<string, string> = {
+  All: "Browse the links, videos, and documents you’ve saved.",
+  Research: "Keep sources and references for the topics you’re exploring.",
+  Inspirations: "Collect ideas and references you want to come back to.",
+  Personal: "Keep links and notes for your own interests.",
+  Projects: "Save the references and resources you use for projects.",
+  "Reading List": "Articles, papers, and links you want to get to later.",
+};
+
 export default function Dashboard() {
+  const { data: session } = authClient.useSession();
+  const accountId = session?.user.id;
+
+  return accountId ? <DashboardContent key={accountId} /> : null;
+}
+
+function DashboardContent() {
   const [modelOpen, setModelOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<EditableContentItem | null>(null);
   const [content, setContent] = useState<ContentItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [contentLoadFailed, setContentLoadFailed] = useState(false);
   const [alertMessage, setAlertMessage] = useState<ShareResponse>({ message: "" });
   const [showAlert, setShowAlert] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const { refreshKey, isSetting, sidebarWidth, selectedCategory, isSidebarResizing } = useDashboardStore();
+  const [contentType, setContentType] = useState<ContentItem["type"] | "all">("all");
+  const [showContentTypeFilter, setShowContentTypeFilter] = useState(true);
+  const [filterSaveStatus, setFilterSaveStatus] = useState<"idle" | "saving" | "error">("idle");
+  const { refreshKey, isSetting, selectedCategory, setSelectedCategory } = useDashboardStore();
+  const hasResultFilter = Boolean(searchQuery.trim()) || contentType !== "all";
+  const hasFilters = hasResultFilter || selectedCategory !== "All";
+  const [themeStatus, setThemeStatus] = useState<ThemeSyncStatus>("loading");
+  const settingsRequests = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    settingsRequests.current = controller;
+
+    async function loadSettings() {
+      try {
+        const { data } = await api.get<AccountSettingsResponse>(SETTINGS, {
+          signal: controller.signal,
+          timeout: SETTINGS_REQUEST_TIMEOUT,
+        });
+        if (controller.signal.aborted) return;
+        setShowContentTypeFilter(data.showContentTypeFilter ?? true);
+        if (data.hasSavedTheme) useDashboardStore.getState().setTheme(data.theme);
+        setThemeStatus("ready");
+      } catch {
+        if (!controller.signal.aborted) setThemeStatus("load-error");
+      }
+    }
+
+    void loadSettings();
+    return () => {
+      controller.abort();
+      settingsRequests.current = null;
+    };
+  }, []);
+
+  async function saveTheme(theme: ThemeMode) {
+    const controller = settingsRequests.current;
+    if (!controller || themeStatus === "saving" || themeStatus === "loading") return;
+
+    useDashboardStore.getState().setTheme(theme);
+    setThemeStatus("saving");
+    try {
+      await api.patch(SETTINGS, { theme }, {
+        signal: controller.signal,
+        timeout: SETTINGS_REQUEST_TIMEOUT,
+      });
+      if (!controller.signal.aborted) setThemeStatus("ready");
+    } catch {
+      if (!controller.signal.aborted) setThemeStatus("save-error");
+    }
+  }
+
+  async function saveFilterVisibility(visible: boolean) {
+    const controller = settingsRequests.current;
+    if (!controller || themeStatus === "loading" || filterSaveStatus === "saving") return;
+
+    setFilterSaveStatus("saving");
+    try {
+      await api.patch(SETTINGS, { showContentTypeFilter: visible }, {
+        signal: controller.signal,
+        timeout: SETTINGS_REQUEST_TIMEOUT,
+      });
+      if (controller.signal.aborted) return;
+      setShowContentTypeFilter(visible);
+      if (!visible) setContentType("all");
+      setFilterSaveStatus("idle");
+    } catch {
+      if (!controller.signal.aborted) setFilterSaveStatus("error");
+    }
+  }
 
   const filteredContent = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
     const category = selectedCategory.toLowerCase();
 
     return content.filter((item) => {
-      const matchesCategory =
-        category === "all" || (item.tags || []).some((tag) => tag.toLowerCase() === category);
-      if (!matchesCategory) return false;
+      if (contentType !== "all" && item.type !== contentType) return false;
+      const tags = (item.tags ?? []).map((tag) => tag.trim().toLowerCase());
+      if (category !== "all" && !tags.includes(category)) return false;
 
-      if (!query) return true;
-      const haystack = [item.title, item.type, ...(item.tags || [])]
+      if (query.length === 0) return true;
+      const haystack = [item.title, item.description, item.link, item.type, CONTENT_TYPE_OPTIONS[item.type], ...tags]
         .join(" ")
         .toLowerCase();
-      return haystack.includes(query);
+      return query.every((term) => haystack.includes(term));
     });
-  }, [content, searchQuery, selectedCategory]);
+  }, [content, searchQuery, selectedCategory, contentType]);
+
+  function clearFilters() {
+    setSearchQuery("");
+    setContentType("all");
+    setSelectedCategory("All");
+  }
+
+  function openAddContent() {
+    setEditingItem(null);
+    setModelOpen(true);
+  }
 
   const fetchContent = useCallback(async () => {
     try {
       setLoading(true);
+      setContentLoadFailed(false);
       const response = await api.get<ContentItem[] | { content: ContentItem[] }>(CONTENT);
 
       if (response.status === 200) {
@@ -67,8 +175,7 @@ export default function Dashboard() {
     } catch (error) {
       console.error("Error fetching content:", error);
       setContent([]);
-      setShowAlert(true);
-      setAlertMessage({ message: "Failed to load content. Please try again." });
+      setContentLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -101,7 +208,16 @@ export default function Dashboard() {
     <>
                 {/* settings popup */}
       <div>
-        {isSetting && <SettingsPage />}
+        {isSetting && (
+          <SettingsPage
+            themeStatus={themeStatus}
+            onThemeChange={saveTheme}
+            showContentTypeFilter={showContentTypeFilter}
+            filterSaving={filterSaveStatus === "saving"}
+            filterSaveFailed={filterSaveStatus === "error"}
+            onFilterVisibilityChange={saveFilterVisibility}
+          />
+        )}
       </div>
       {/* alert */}
         <CustomAlert message={alertMessage.message}
@@ -122,32 +238,18 @@ export default function Dashboard() {
             />
         </div>
 
-        <div className=" flex min-h-screen">
-
-          {/* sidebar */}
-          <div className="shrink-0 border-r fixed border-border
-          z-99 bg-surface-muted">
-              <SidebarComponent/>
-          </div>
-            {/* placeholder */}
-          <div
-            className={`h-screen z-1 theme-page flex flex-col items-baseline justify-start pt-4 pl-4 md:pt-8 md:pl-8 gap-7 shrink-0 ${isSidebarResizing ? "" : "transition-[width] duration-300 ease-in-out"}`}
-            style={{ width: sidebarWidth }}
-          ></div>
-               <section className="bg-black/15 w-0.5 h-screen"></section>
+        <div className="flex min-h-screen">
+          <SidebarComponent />
 
           {/* buttons & cards */}
           <main className="theme-page min-w-0 flex-1 px-5 pb-10 sm:px-8">
 
-                  {/* search & buttons */}
-              <div className="flex w-full items-center justify-end gap-3 py-4" >
-                      {/* search bar */}
-                      <label className="theme-input relative flex w-full md:max-w-80 max-w-60 items-center gap-2 rounded-lg px-3 md:mr-3 py-2">
-                          <span className="text-text-muted">
-                              <SearchIcon />
-                          </span>
+              <div className="mx-auto w-full max-w-270">
+                  <div className="flex flex-wrap items-center gap-2 py-4 sm:gap-3">
+                      <label className="theme-input flex min-w-0 flex-1 basis-24 items-center gap-2 rounded-lg px-3 py-2">
+                          <span className="shrink-0 text-text-muted"><SearchIcon /></span>
                           <input
-                              type="text"
+                              type="search"
                               value={searchQuery}
                               onChange={(event) => setSearchQuery(event.target.value)}
                               placeholder="Search your content..."
@@ -155,34 +257,63 @@ export default function Dashboard() {
                               className="w-full min-w-0 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
                           />
                       </label>
-
-                      {/* buttons - Add Content & share */}
-                      <div className="flex shrink-0 items-center gap-4">
-                            <ButtonElement variant="secondary"
-                                size="sm"
-                              onClickfn={()=>{ setEditingItem(null); setModelOpen(true); }}
-                              startIcon={<PlusIcon/>}
+                      <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
+                          <ButtonElement
+                              variant="secondary"
+                              size="sm"
+                              className="action-press dashboard-action border border-border"
+                              ariaLabel="Add content"
+                              text="Add"
+                              onClickfn={openAddContent}
+                              startIcon={<PlusIcon />}
                           />
-
-                      <ButtonElement variant="secondary"
-                      size="sm"  onClickfn={shareContent}
-                      startIcon={<ShareIcon/>}
-                      />
+                          <ButtonElement
+                              variant="secondary"
+                              size="sm"
+                              className="action-press dashboard-action border border-border"
+                              ariaLabel="Share link"
+                              text="Share"
+                              onClickfn={shareContent}
+                              startIcon={<ShareIcon />}
+                          />
                       </div>
+                  </div>
 
-              </div>
+                  <header className="mt-5 sm:mt-8">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                          <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">
+                              {selectedCategory === "All" ? "All content" : selectedCategory}
+                          </h1>
+                          <p className="rounded-full bg-surface-muted px-2.5 py-1 text-xs text-text-secondary" role="status">
+                              {loading ? "Loading cards…" : contentLoadFailed ? "Cards unavailable" : filteredContent.length + (filteredContent.length === 1 ? " card" : " cards")}
+                          </p>
+                      </div>
+                      <p className="mt-2 text-sm text-text-secondary">{SPACE_DESCRIPTIONS[selectedCategory]}</p>
+                  </header>
 
-              {/* cards outer div*/}
-              <div className="mx-auto mt-10 w-full max-w-270">
-                  
-                  {/* cards sections */}
-                <div className="mr-0 w-full pr-0 ">
+                  {showContentTypeFilter && (
+                      <div className="mt-5 flex flex-wrap items-center gap-2">
+                          <ContentTypeFilter value={contentType} onChange={setContentType} />
+                          {hasFilters && (
+                              <button
+                                  type="button"
+                                  onClick={clearFilters}
+                                  className="rounded-lg px-2 py-2 text-sm text-text-secondary hover:bg-hover"
+                              >
+                                  Clear filters
+                              </button>
+                          )}
+                      </div>
+                  )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+                  <div className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-6">
                         {loading ? (
-                            <div className="col-span-full text-center font-heading text-text-secondary">
-                              Fetching your saved links…
-                              </div>
+                            <div className="col-span-full py-12 text-center text-sm text-text-secondary">Fetching your saved links…</div>
+                        ) : contentLoadFailed ? (
+                            <div className="col-span-full rounded-2xl border border-border bg-surface px-4 py-12 text-center">
+                                <p role="alert" className="mb-4 text-sm text-text-secondary">Couldn’t load your cards.</p>
+                                <ButtonElement variant="primary" size="default" className="dashboard-primary-action mx-auto px-4 text-sm" text="Try again" onClickfn={fetchContent} />
+                            </div>
                         ) : filteredContent.length > 0 ? (
                             filteredContent.map((item) => (
                                 <CardComponent
@@ -212,19 +343,35 @@ export default function Dashboard() {
                                     }}
                                 />
                             ))
-                        ) : content.length > 0 ? (
-                            <div className="col-span-full font-heading text-center text-lg text-text-secondary">
-                                No content matches "{searchQuery}".
-                            </div>
                         ) : (
-                            <div className="col-span-full font-heading text-center text-lg text-text-secondary">
-                                No content available. Add some content to get started!
-                            </div>
+                            <section aria-labelledby="dashboard-empty-title" className="col-span-full flex min-h-72 flex-col items-center justify-center rounded-2xl border border-border bg-surface px-5 py-10 text-center">
+                                <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-surface-muted text-text-secondary">
+                                    {hasResultFilter ? <SearchX aria-hidden="true" className="size-5" /> : <BookOpen aria-hidden="true" className="size-5" />}
+                                </div>
+                                <h2 id="dashboard-empty-title" className="font-heading text-xl font-semibold">
+                                    {hasResultFilter
+                                        ? "No cards match your filters."
+                                        : selectedCategory === "Reading List"
+                                            ? "Nothing saved to read yet"
+                                            : "Nothing saved here yet"}
+                                </h2>
+                                <p className="mt-2 max-w-xs text-sm leading-6 text-text-secondary">
+                                    {hasResultFilter
+                                        ? "Try a different search or content type."
+                                        : "Save a link and come back to it whenever you need it."}
+                                </p>
+                                {!hasResultFilter && (
+                                    <ButtonElement
+                                        variant="primary"
+                                        size="default"
+                                        className="action-press dashboard-primary-action mt-5 px-4 text-sm"
+                                        text="Add your first link"
+                                        onClickfn={openAddContent}
+                                    />
+                                )}
+                            </section>
                         )}
-                    </div>
-
-                </div>
-                
+                  </div>
               </div>
           </main>
           

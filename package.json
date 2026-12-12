@@ -2,7 +2,7 @@
   "name": "second-brain-application",
   "version": "1.0.0",
   "scripts": {
-    "dev": "concurrently \"cd backend && npm run dev\" \"cd frontend && npm run dev\""
+    "dev": "concurrently \"cd backend && pnpm run dev\" \"cd frontend && pnpm run dev\""
   },
   "devDependencies": {
     "concurrently": "^8.0.0"

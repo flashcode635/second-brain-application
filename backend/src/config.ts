@@ -14,7 +14,11 @@ export const backend_url = (process.env.BETTER_AUTH_URL || "http://localhost:300
 	.trim()
 	.replace(/\/$/, "");
 
-export const better_auth_secret = process.env.BETTER_AUTH_SECRET || "p@n#d$vk$qwqx-dev-only-change-me";
+const fallbackSecret = "dev-only-change-me";
+if (process.env.NODE_ENV === "production" && !process.env.BETTER_AUTH_SECRET) {
+	throw new Error("BETTER_AUTH_SECRET is required in production");
+}
+export const better_auth_secret = process.env.BETTER_AUTH_SECRET || fallbackSecret;
 
 export const google_client_id = process.env.GOOGLE_CLIENT_ID;
 export const google_client_secret = process.env.GOOGLE_CLIENT_SECRET;
