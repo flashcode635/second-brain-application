@@ -1,12 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { BookOpen, SearchX } from "lucide-react";
+import { BookOpen, Plus, Search, SearchX } from "lucide-react";
 import ButtonElement from "../components/button";
 import { PlusIcon } from "../components/svg/plusicon";
 import { ShareIcon } from "../components/svg/shareicon";
 import { CardComponent } from "../components/card";
 import "../App.css";
-// @ts-ignore
-import { SearchIcon } from "@svg/gridIcons";
 import SidebarComponent from "../components/sidebarcomponent";
 import { CreateContentModel, type EditableContentItem } from "../components/createContentModel";
 import { useDashboardStore, type ThemeMode } from "../store";
@@ -16,6 +14,7 @@ import { authClient } from "../authClient";
 import { CustomAlert } from "../components/customAlert";
 import { SettingsPage, type ThemeSyncStatus } from "./settingspage";
 import { ContentTypeFilter } from "../components/contentTypeFilter";
+import { MobileDashboardHeader, MobileDashboardSpaces } from "../components/mobileDashboardNavigation";
 
 interface ContentItem {
   _id: string;
@@ -238,26 +237,28 @@ function DashboardContent() {
             />
         </div>
 
-        <div className="flex min-h-screen">
+        <div className="flex min-h-dvh">
           <SidebarComponent />
 
           {/* buttons & cards */}
-          <main className="theme-page min-w-0 flex-1 px-5 pb-10 sm:px-8">
+          <main className="theme-page dashboard-page min-w-0 flex-1 px-5 pb-24 sm:px-8 md:pb-10">
 
               <div className="mx-auto w-full max-w-270">
-                  <div className="flex flex-wrap items-center gap-2 py-4 sm:gap-3">
-                      <label className="theme-input flex min-w-0 flex-1 basis-24 items-center gap-2 rounded-lg px-3 py-2">
-                          <span className="shrink-0 text-text-muted"><SearchIcon /></span>
+                  <MobileDashboardHeader onShare={shareContent} />
+
+                  <div className="flex flex-wrap items-center gap-2 pt-4 pb-3.5 sm:gap-3 md:py-4">
+                      <label className="theme-input dashboard-search flex min-w-0 flex-1 basis-24 items-center gap-2 rounded-xl px-3.5 py-3 md:rounded-lg md:px-3 md:py-2">
+                          <Search aria-hidden="true" className="size-4 shrink-0 text-text-muted md:size-5" />
                           <input
                               type="search"
                               value={searchQuery}
                               onChange={(event) => setSearchQuery(event.target.value)}
                               placeholder="Search your content..."
                               aria-label="Search saved content"
-                              className="w-full min-w-0 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+                              className="w-full min-w-0 bg-transparent text-base text-text-primary outline-none placeholder:text-text-muted md:text-sm"
                           />
                       </label>
-                      <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
+                      <div className="hidden max-w-full shrink-0 flex-wrap items-center gap-2 md:flex">
                           <ButtonElement
                               variant="secondary"
                               size="sm"
@@ -279,8 +280,10 @@ function DashboardContent() {
                       </div>
                   </div>
 
-                  <header className="mt-5 sm:mt-8">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <MobileDashboardSpaces />
+
+                  <header className="mt-8">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 md:gap-x-3">
                           <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">
                               {selectedCategory === "All" ? "All content" : selectedCategory}
                           </h1>
@@ -288,7 +291,14 @@ function DashboardContent() {
                               {loading ? "Loading cards…" : contentLoadFailed ? "Cards unavailable" : filteredContent.length + (filteredContent.length === 1 ? " card" : " cards")}
                           </p>
                       </div>
-                      <p className="mt-2 text-sm text-text-secondary">{SPACE_DESCRIPTIONS[selectedCategory]}</p>
+                      <p className="mt-1 text-sm text-text-secondary md:mt-2">
+                          {selectedCategory === "Reading List" ? (
+                              <>
+                                  <span className="md:hidden">Articles, papers and links to read later.</span>
+                                  <span className="hidden md:inline">{SPACE_DESCRIPTIONS[selectedCategory]}</span>
+                              </>
+                          ) : SPACE_DESCRIPTIONS[selectedCategory]}
+                      </p>
                   </header>
 
                   {showContentTypeFilter && (
@@ -298,7 +308,7 @@ function DashboardContent() {
                               <button
                                   type="button"
                                   onClick={clearFilters}
-                                  className="rounded-lg px-2 py-2 text-sm text-text-secondary hover:bg-hover"
+                                  className={`rounded-lg px-2 py-2 text-sm text-text-secondary hover:bg-hover ${hasResultFilter ? "" : "hidden md:block"}`}
                               >
                                   Clear filters
                               </button>
@@ -344,8 +354,8 @@ function DashboardContent() {
                                 />
                             ))
                         ) : (
-                            <section aria-labelledby="dashboard-empty-title" className="col-span-full flex min-h-72 flex-col items-center justify-center rounded-2xl border border-border bg-surface px-5 py-10 text-center">
-                                <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-surface-muted text-text-secondary">
+                            <section aria-labelledby="dashboard-empty-title" className="dashboard-empty col-span-full flex min-h-90 flex-col items-center rounded-3xl border border-border bg-surface px-5 pt-11 pb-9 text-center md:min-h-72 md:justify-center md:rounded-2xl md:py-10">
+                                <div className="dashboard-empty-icon mb-4 flex size-14 items-center justify-center rounded-2xl bg-surface-muted text-text-secondary md:size-12">
                                     {hasResultFilter ? <SearchX aria-hidden="true" className="size-5" /> : <BookOpen aria-hidden="true" className="size-5" />}
                                 </div>
                                 <h2 id="dashboard-empty-title" className="font-heading text-xl font-semibold">
@@ -358,13 +368,18 @@ function DashboardContent() {
                                 <p className="mt-2 max-w-xs text-sm leading-6 text-text-secondary">
                                     {hasResultFilter
                                         ? "Try a different search or content type."
-                                        : "Save a link and come back to it whenever you need it."}
+                                        : selectedCategory === "Reading List" ? (
+                                            <>
+                                                <span className="md:hidden">Save articles and links here, and come back when you have time to read.</span>
+                                                <span className="hidden md:inline">Save a link and come back to it whenever you need it.</span>
+                                            </>
+                                        ) : "Save a link and come back to it whenever you need it."}
                                 </p>
                                 {!hasResultFilter && (
                                     <ButtonElement
                                         variant="primary"
                                         size="default"
-                                        className="action-press dashboard-primary-action mt-5 px-4 text-sm"
+                                        className="action-press dashboard-primary-action mt-5 min-h-12 items-center px-4 text-sm max-md:w-full max-md:max-w-xs max-md:rounded-xl md:min-h-0"
                                         text="Add your first link"
                                         onClickfn={openAddContent}
                                     />
@@ -373,6 +388,15 @@ function DashboardContent() {
                         )}
                   </div>
               </div>
+
+              <button
+                  type="button"
+                  onClick={openAddContent}
+                  className="action-press dashboard-primary-action fixed right-5 bottom-[calc(1.75rem+env(safe-area-inset-bottom))] z-10 flex min-h-14 items-center gap-2.5 rounded-2xl px-6 text-sm font-semibold shadow-lg sm:right-8 md:hidden"
+              >
+                  <Plus aria-hidden="true" className="size-4" />
+                  New
+              </button>
           </main>
           
         </div>

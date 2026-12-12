@@ -46,9 +46,8 @@ export const SETTINGS = "/app/v1/settings"
 
 // categories used by the sidebar "spaces" nav and the content category selector
 export const CATEGORY_OPTIONS = ["Research", "Inspirations", "Personal", "Projects", "Reading List"] as const;
+export const DASHBOARD_SPACES = ["All", ...CATEGORY_OPTIONS] as const;
 
-export const MOBILE_BREAKPOINT = 768;
 export const MIN_SIDEBAR_WIDTH = 76;
 export const MAX_SIDEBAR_WIDTH = 320;
 export const DEFAULT_SIDEBAR_WIDTH = 280;
-export const MOBILE_EXPANDED_WIDTH = 240;

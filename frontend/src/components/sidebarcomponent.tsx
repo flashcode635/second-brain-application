@@ -1,9 +1,9 @@
-import { useEffect, useState, type PointerEvent } from "react";
+import { useState, type PointerEvent } from "react";
 import BrainIcon from "../components/svg/brainicon";
 // @ts-ignore
 import { Book, Bulb, folder, Grid, SearchIcon, UserIcon } from "@svg/gridIcons";
 import { GearIcon } from "./svg/gearIcon";
-import { CATEGORY_OPTIONS, MOBILE_BREAKPOINT, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH, MOBILE_EXPANDED_WIDTH } from "../config";
+import { DASHBOARD_SPACES, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH } from "../config";
 import { useDashboardStore } from "@/store";
 
 export type SidebarFieldsProps = {
@@ -12,17 +12,15 @@ export type SidebarFieldsProps = {
 };
 
 const spaceIcons = {
+    All: Grid,
     Research: SearchIcon,
     Inspirations: Bulb,
     Personal: UserIcon,
     Projects: folder,
     "Reading List": Book,
-} satisfies Record<(typeof CATEGORY_OPTIONS)[number], SidebarFieldsProps["link"]>;
+} satisfies Record<(typeof DASHBOARD_SPACES)[number], SidebarFieldsProps["link"]>;
 
-const sidebarFieldsData: SidebarFieldsProps[] = [
-    { link: Grid, text: "All" },
-    ...CATEGORY_OPTIONS.map((text) => ({ link: spaceIcons[text], text })),
-];
+const sidebarFieldsData = DASHBOARD_SPACES.map((text) => ({ link: spaceIcons[text], text }));
 
 const SidebarFields = ({
     link,
@@ -56,26 +54,12 @@ const SidebarFields = ({
 const MIN_EXPANDED_SIDEBAR_WIDTH = 240;
 
 export default function SidebarComponent() {
-    const [isMobile, setIsMobile] = useState(() => window.innerWidth < MOBILE_BREAKPOINT);
-    const [collapsed, setCollapsed] = useState(isMobile);
+    const [collapsed, setCollapsed] = useState(false);
     const [desktopWidth, setDesktopWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
     const [resizing, setResizing] = useState(false);
     const openSettings = useDashboardStore((state) => state.toggleSettings);
     const selectedCategory = useDashboardStore((state) => state.selectedCategory);
     const setSelectedCategory = useDashboardStore((state) => state.setSelectedCategory);
-    const expandedWidth = isMobile ? MOBILE_EXPANDED_WIDTH : desktopWidth;
-
-    useEffect(() => {
-        const breakpoint = window.matchMedia(`(width < ${MOBILE_BREAKPOINT}px)`);
-
-        function handleBreakpointChange(event: MediaQueryListEvent) {
-            setIsMobile(event.matches);
-            setCollapsed(event.matches);
-        }
-
-        breakpoint.addEventListener("change", handleBreakpointChange);
-        return () => breakpoint.removeEventListener("change", handleBreakpointChange);
-    }, []);
 
     function handleResize(event: PointerEvent<HTMLDivElement>) {
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
@@ -86,8 +70,8 @@ export default function SidebarComponent() {
         <aside
             aria-label="Dashboard sidebar"
             data-resizing={resizing || undefined}
-            className="dashboard-sidebar sticky top-0 z-99 flex h-dvh shrink-0 self-start border-r border-border text-text-primary"
-            style={{ width: collapsed ? MIN_SIDEBAR_WIDTH : expandedWidth }}
+            className="dashboard-sidebar sticky top-0 z-99 hidden h-dvh shrink-0 self-start border-r border-border text-text-primary md:flex"
+            style={{ width: collapsed ? MIN_SIDEBAR_WIDTH : desktopWidth }}
         >
             <div
                 className={`flex min-w-0 flex-1 flex-col gap-7 overflow-x-hidden overflow-y-auto py-5 pb-1 ${collapsed ? "items-center px-2" : "items-stretch px-4"}`}
@@ -156,7 +140,7 @@ export default function SidebarComponent() {
                     {!collapsed && <span>Settings</span>}
                 </button>
             </div>
-            {!collapsed && !isMobile && (
+            {!collapsed && (
                 <div
                     role="separator"
                     aria-label="Resize sidebar"
