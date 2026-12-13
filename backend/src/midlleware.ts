@@ -1,4 +1,5 @@
-import type { NextFunction, Request, Response } from "express";
+import type { ErrorRequestHandler, NextFunction, Request, Response } from "express";
+import { ZodError } from "zod";
 import { fromNodeHeaders } from "better-auth/node";
 import { auth } from "./auth.js";
 import { allowed_frontend_urls } from "./config.js";
@@ -26,4 +27,31 @@ export const originMiddleware = (req: Request, res: Response, next: NextFunction
         return res.status(403).json({ message: "Origin is not allowed" });
     }
     return next();
+};
+
+// central error handler: validation -> 400, duplicate key -> 409, anything else -> 500
+export const errorMiddleware: ErrorRequestHandler = (error, req, res, next) => {
+    if (res.headersSent) return next(error);
+
+    if (error instanceof ZodError) {
+        return res.status(400).json({
+            message: error.issues[0]?.message ?? "Invalid request",
+            issues: error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+        });
+    }
+    if (error?.type === "entity.parse.failed") {
+        return res.status(400).json({ message: "Invalid JSON body" });
+    }
+    if (error?.type === "entity.too.large") {
+        return res.status(413).json({ message: "Request body is too large" });
+    }
+    if (error?.code === 11000 && error.keyPattern?.link) {
+        return res.status(409).json({ message: "You already saved this link" });
+    }
+    if (error?.name === "CastError") {
+        return res.status(400).json({ message: "Invalid id" });
+    }
+
+    console.error("Request failed", { method: req.method, route: req.route?.path, error: error?.name });
+    return res.status(500).json({ message: "Something went wrong" });
 };

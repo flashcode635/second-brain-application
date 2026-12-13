@@ -15,7 +15,7 @@ import { DocumentEmbedding } from "./Embeddings/documentEmbedding";
 const Embedd = ({ type, url, description, title }: { type: string, url: string, description?: string, title?: string }) => {
     return (
         <>
-            {type == "linkedIn" && <div id={type} key={`${url}`}><LinkedInEmbedding url={url} /></div>}
+            {type == "linkedIn" && <div id={type} key={`${url}`}><LinkedInEmbedding url={url} title={title} /></div>}
             {type == "youtube" && <div id={type} key={`${url}`}><YouTubeEmbed url={url} /></div>}
             {type == "twitter" && <div id={type} key={`${url}`}><TwitterEmbedding url={url} /></div>}
             {type=="instagram" && <div id={type} key={`${url}`}> <InstagramEmbed url={url} /> </div>}
@@ -32,11 +32,10 @@ const embedHeight = 210; // Optimized for space efficiency
 const tagsHeight = 50;
 
 // DELETE content function
-const deleteContent = async ({ link }: { link: string }) => {
+const deleteContent = async ({ id }: { id: string }) => {
     try {
-        console.log("Delete content clicked");
         const response: AxiosResponse = await api.delete(CONTENT, {
-            data: { link },
+            data: { id },
             headers: { "Content-Type": "application/json" },
         });
         return response.data;
@@ -51,7 +50,7 @@ const deleteContent = async ({ link }: { link: string }) => {
     }
 }
 
-export const CardComponent = ({ type, heading, tags, url, description, onDeleted, onEdit }: CardProps) => {
+export const CardComponent = ({ id, type, heading, tags, url, description, onDeleted, onEdit }: CardProps) => {
     const [isHovered, setIsHovered] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -105,7 +104,7 @@ export const CardComponent = ({ type, heading, tags, url, description, onDeleted
                 </div>
 
                 {/* 3-dot menu: Edit / Delete */}
-                <div className="relative shrink-0" ref={menuRef}>
+                {(id || onEdit) && <div className="relative shrink-0" ref={menuRef}>
                     <button
                         onClick={() => setMenuOpen((prev) => !prev)}
                         aria-label="More options"
@@ -137,7 +136,8 @@ export const CardComponent = ({ type, heading, tags, url, description, onDeleted
                                 role="menuitem"
                                 onClick={async () => {
                                     setMenuOpen(false);
-                                    await deleteContent({ link: url });
+                                    if (!id) return;
+                                    await deleteContent({ id });
                                     onDeleted?.();
                                 }}
                                 className="flex w-full items-center gap-2 px-3 py-2 text-sm text-danger hover:bg-red-50 [&_svg]:h-4 [&_svg]:w-4"
@@ -146,7 +146,7 @@ export const CardComponent = ({ type, heading, tags, url, description, onDeleted
                             </button>
                         </div>
                     )}
-                </div>
+                </div>}
             </div>
 
             {/* Tags Section */}

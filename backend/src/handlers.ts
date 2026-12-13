@@ -1,11 +1,13 @@
 import { type RequestHandler } from 'express';
+import { Types } from "mongoose";
 import * as z from "zod";
 import {connectDB } from './models/db.js';
 import {UserModel} from './models/userSchema.js';
 import { ContentModel } from './models/contentSchema.js';
-import { random } from './utils.js';
+import { generateShareHash } from './utils.js';
 import LinkModel from './models/linkSchema.js';
 import { SettingsModel } from './models/settings.js';
+import { CreateContentBody, DeleteContentBody, ShareBrainBody, UpdateContentBody } from './schemas.js';
 
 export const pingHandler:RequestHandler = (req, res) => {
   // Returns instantly. No DB calls, no heavy logging.
@@ -13,97 +15,73 @@ export const pingHandler:RequestHandler = (req, res) => {
 }
 
 export const CreateContentHandler: RequestHandler = async(req,res)=>{
- const link = req.body.link;
-    const type = req.body.type;
-    await connectDB();
-    // @ts-ignore
-  const newContent= await ContentModel.create({
-      link:link,
-      type:type,
-      title: req.body.title,
-      description: req.body.description,
-      userId: req.userId,
-      tags: Array.isArray(req.body.tags) ? req.body.tags : []
-   })
+  const body = CreateContentBody.parse(req.body);
+  await connectDB();
+  const newContent = await ContentModel.create({
+    link: body.link,
+    type: body.type,
+    title: body.title,
+    description: body.description,
+    userId: req.userId,
+    tags: body.tags ?? []
+  });
 
-    res.json({
-        message: "Content added",
-        content: newContent
-    })
-    
+  res.status(201).json({
+    message: "Content added",
+    content: newContent
+  });
 }
 
 export const FindContentHandler: RequestHandler = async(req,res)=>{
-   await connectDB();   
-   const userId = req.userId;
-    const content = await ContentModel.find({
-        userId: userId
-    }).populate("userId", "username")
-    res.json({
-        content
-    })
+  await connectDB();
+  const content = await ContentModel.find({
+    userId: req.userId
+  }).sort({ createdAt: -1, _id: -1 }).populate("userId", "username");
+  res.json({
+    content
+  });
 }
 
 export const UpdateContentHandler: RequestHandler = async(req,res)=>{
-    try {
-      const { id, title, link, type, description, tags } = req.body;
-      if (typeof id !== "string" || !id.trim()) {
-        return res.status(400).json({ message: "id is required" });
-      }
+  const { id, ...fields } = UpdateContentBody.parse(req.body);
+  await connectDB();
 
-      await connectDB();
+  const update = Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined)
+  );
 
-      const update: Record<string, unknown> = {};
-      if (typeof title === "string") update.title = title;
-      if (typeof link === "string") update.link = link;
-      if (typeof type === "string") update.type = type;
-      if (typeof description === "string") update.description = description;
-      if (Array.isArray(tags)) update.tags = tags;
+  const updated = await ContentModel.findOneAndUpdate(
+    { _id: id, userId: req.userId },
+    update,
+    { returnDocument: "after", runValidators: true }
+  );
 
-      const updated = await ContentModel.findOneAndUpdate(
-        { _id: id, userId: req.userId },
-        update,
-        { new: true }
-      );
+  if (!updated) {
+    return res.status(404).json({ message: "Content not found" });
+  }
 
-      if (!updated) {
-        return res.status(404).json({ message: "Content not found" });
-      }
-
-      return res.status(200).json({
-        message: "Content updated",
-        content: updated,
-      });
-    } catch (error) {
-      console.error("Update content error:", error);
-      return res.status(500).json({ message: "Failed to update content" });
-    }
+  return res.status(200).json({
+    message: "Content updated",
+    content: updated,
+  });
 }
 
 export const DeleteContentHandler: RequestHandler = async(req,res)=>{
-    try {
-      const link = req.body.link;
-      if (typeof link !== "string" || !link.trim()) {
-        return res.status(400).json({ message: "link is required" });
-      }
+  const { id } = DeleteContentBody.parse(req.body);
+  await connectDB();
 
-      await connectDB();
-      const deletedResult = await ContentModel.deleteOne({
-        link: link.trim(),
-        userId: req.userId,
-      });
+  const deletedResult = await ContentModel.deleteOne({
+    _id: id,
+    userId: req.userId,
+  });
 
-      if (deletedResult.deletedCount === 0) {
-        return res.status(404).json({ message: "Content not found" });
-      }
+  if (deletedResult.deletedCount === 0) {
+    return res.status(404).json({ message: "Content not found" });
+  }
 
-      return res.status(200).json({
-        message: "Content deleted",
-      });
-    } catch (error) {
-      console.error("Delete content error:", error);
-      return res.status(500).json({ message: "Failed to delete content" });
-    }
+  return res.status(200).json({
+    message: "Content deleted",
+  });
 }
 
   export const GetSettingsHandler: RequestHandler = async (req, res) => {
@@ -120,40 +98,65 @@ export const DeleteContentHandler: RequestHandler = async(req,res)=>{
   const SettingsUpdate = z.object({
     theme: z.enum(["light", "dark"]).optional(),
     showContentTypeFilter: z.boolean().optional(),
-  }).refine(({ theme, showContentTypeFilter }) => theme !== undefined || showContentTypeFilter !== undefined);
+  }).refine(({ theme, showContentTypeFilter }) => theme !== undefined || showContentTypeFilter !== undefined, {
+    message: "Invalid settings update",
+  });
 
   export const UpdateSettingsHandler: RequestHandler = async (req, res) => {
     if (!req.userId) return res.status(401).json({ message: "You are not logged in" });
-    const update = SettingsUpdate.safeParse(req.body);
-    if (!update.success) return res.status(400).json({ message: "Invalid settings update" });
-
-    try {
-      await connectDB();
-      const settings = await SettingsModel.findOneAndUpdate(
-        { userId: req.userId },
-        update.data.theme === undefined
-          ? { $set: update.data, $setOnInsert: { hasSavedTheme: false } }
-          : { $set: { ...update.data, hasSavedTheme: true } },
-        { upsert: true, returnDocument: "after", runValidators: true }
-      );
-      return res.status(200).json({ theme: settings.theme, showContentTypeFilter: settings.showContentTypeFilter });
-    } catch (error) {
-      console.error("Update settings error:", error);
-      return res.status(500).json({ message: "Failed to update settings" });
-    }
+    const update = SettingsUpdate.parse(req.body);
+    await connectDB();
+    const settings = await SettingsModel.findOneAndUpdate(
+      { userId: req.userId },
+      update.theme === undefined
+        ? { $set: update, $setOnInsert: { hasSavedTheme: false } }
+        : { $set: { ...update, hasSavedTheme: true } },
+      { upsert: true, returnDocument: "after", runValidators: true }
+    );
+    return res.status(200).json({ theme: settings.theme, showContentTypeFilter: settings.showContentTypeFilter });
   };
 
 // linkedin Preview Specific API Endpint
-async function resolveLinkedInLink(shortUrl: string): Promise<string> {
+const LINKEDIN_HOSTS = ["linkedin.com", "lnkd.in"];
+const MAX_REDIRECTS = 5;
+const FETCH_TIMEOUT_MS = 5000;
+
+export function isAllowedLinkedInUrl(value: string): URL | null {
+    let parsed: URL;
     try {
-        const response = await fetch(shortUrl, { 
-            redirect: 'follow',
-            headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36' } 
-        });
-        return response.url; 
-    } catch (error) {
-        return shortUrl; 
+        parsed = new URL(value);
+    } catch {
+        return null;
     }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    if (parsed.username || parsed.password || parsed.port) return null;
+    const host = parsed.hostname.toLowerCase();
+    const allowed = LINKEDIN_HOSTS.some((allowedHost) => host === allowedHost || host.endsWith(`.${allowedHost}`));
+    return allowed ? parsed : null;
+}
+
+// follows redirects manually so every hop stays on a LinkedIn host
+async function resolveLinkedInLink(url: URL): Promise<string> {
+    const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        // Full LinkedIn URLs already contain the post metadata we use.
+        if (current.hostname !== "lnkd.in" && !current.hostname.endsWith(".lnkd.in")) return current.href;
+        if (hop === MAX_REDIRECTS) break;
+
+        const response = await fetch(current, {
+            redirect: "manual",
+            signal,
+            headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36' }
+        });
+        const location = response.headers.get("location");
+        await response.body?.cancel();
+        if (response.status < 300 || response.status >= 400 || !location) return current.href;
+        const next = isAllowedLinkedInUrl(new URL(location, current).href);
+        if (!next) throw new Error("Redirected to a non-LinkedIn host");
+        current = next;
+    }
+    throw new Error("Too many redirects");
 }
 
 function extractMetaFromUrl(fullUrl: string) {
@@ -181,96 +184,70 @@ function extractMetaFromUrl(fullUrl: string) {
 }
 export const LinkedInHandler: RequestHandler = async (req, res) => {
     const { url } = req.query;
-    if (!url) return res.status(400).json({ error: "URL required" });
+    if (typeof url !== "string" || !url) return res.status(400).json({ message: "URL required" });
+    const linkedInUrl = isAllowedLinkedInUrl(url);
+    if (!linkedInUrl) return res.status(400).json({ message: "Only LinkedIn links are supported" });
 
     try {
-        // 1. Link resolve karo (lnkd.in -> linkedin.com)
-        const resolvedUrl = await resolveLinkedInLink(url as string);
-        
-        // 2. Metadata extract karo
-        const metaData = extractMetaFromUrl(resolvedUrl);
-        console.log("metaData: ") 
-        console.log(metaData) 
-        // 3. Frontend ko bhejo
-        res.json(metaData);
-    } catch (error) {
-        res.status(500).json({ error: "Failed to process link" });
+        const resolvedUrl = await resolveLinkedInLink(linkedInUrl);
+        return res.json(extractMetaFromUrl(resolvedUrl));
+    } catch {
+        return res.status(502).json({ message: "Failed to process link" });
     }
 }
 
 export const ShareBrainHandler: RequestHandler = async(req,res)=>{
- 
-const share = req.body.share; // send true to create link, false to delete link
-  if (share){
-    // checking if link already exists
-    await connectDB();  
-    const existingLink = await LinkModel.findOne({
-      userId: req.userId
-    })
+  if (!req.userId) return res.status(401).json({ message: "You are not logged in" });
+  const { share } = ShareBrainBody.parse(req.body); // true to create link, false to delete link
+  const userId = new Types.ObjectId(req.userId);
+  await connectDB();
+
+  if (share) {
+    const existingLink = await LinkModel.findOne({ userId }).sort({ _id: 1 });
     if (existingLink) {
-        res.json({
-          message: "Link already exists",
-          link: existingLink.hash 
-        })
-        return;
+      return res.json({
+        message: "Link already exists",
+        link: existingLink.hash
+      });
     }
-    // link does not exist now:- creating new link
-    const hash = random(10);
-    const FrontendURL = "http://localhost:5173"
-    const newLink = await LinkModel.create({
-        hash: hash,
-        userId: req.userId
-    })
-    res.json({
-      message: "Link created",
-      link: `${FrontendURL}/app/v1/brain/${newLink.hash}`
-    })
-  }else{
-   await LinkModel.deleteOne({
-    userId: req.userId
-   })
-   // link deleted
-   res.json({
-    message: "Link deleted"
-   })
+
+    // Use the owner's ID for new links so concurrent requests share one atomic upsert.
+    const hash = generateShareHash();
+    const link = await LinkModel.findOneAndUpdate(
+      { _id: userId },
+      { $setOnInsert: { hash, userId } },
+      { upsert: true, returnDocument: "after" }
+    );
+    if (!link.userId.equals(userId)) throw new Error("Share link owner mismatch");
+    return res.json({
+      message: link.hash === hash ? "Link created" : "Link already exists",
+      link: link.hash,
+    });
   }
 
+  await LinkModel.deleteMany({ userId });
+  return res.json({
+    message: "Link deleted"
+  });
 }
 
 export const ViewSharedBrainHandler: RequestHandler = async(req,res)=>{
-const sharelink = req.params.sharelink;
-await connectDB();
-const link = await LinkModel.findOne({
-  hash: sharelink
-})
-// if link not found
-if (!link) {
-  res.status(404).json({
-    message: "Link not found"
-  })
-  return;
-} 
-//  link found
-const userId = link.userId;
-const content = await ContentModel.find({
-  userId
-})//  no useful since give username for every content piece
-// .populate("userId", "username")
-const user = await UserModel.findById({
-  _id: userId
-}).select("username");
-console.log("user is", user)
-
-  if (!content) {
-    res.status(404).json({
-      message: "Content not found"
-    })
-    return;
+  res.set("Cache-Control", "no-store");
+  await connectDB();
+  const link = await LinkModel.findOne({ hash: req.params.sharelink });
+  if (!link) {
+    return res.status(404).json({ message: "Link not found" });
   }
-res.status(200).json({
+
+  const [content, user] = await Promise.all([
+    ContentModel.find({ userId: link.userId }).sort({ createdAt: -1, _id: -1 }),
+    UserModel.findById(link.userId).select("username"),
+  ]);
+
+  return res.status(200).json({
     message: "Link found",
     content: content,
     loading: true,
     username: user?.username
-  })
+  });
 }

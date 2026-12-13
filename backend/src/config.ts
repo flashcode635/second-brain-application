@@ -4,10 +4,14 @@ dotenv.config();
 export const frontend_url = (process.env.FRONTEND_URL || "http://localhost:5173")
 	.trim()
 	.replace(/\/$/, "");
+// extra allowed origins (e.g. a LAN IP for testing on a phone), comma separated
+const extra_frontend_urls = (process.env.EXTRA_FRONTEND_URLS || "")
+	.split(",")
+	.map((origin) => origin.trim().replace(/\/$/, ""))
+	.filter(Boolean);
 export const allowed_frontend_urls = [
 	frontend_url,
-	"http://localhost:5173",
-	"http://192.168.1.10:5173",
+	...extra_frontend_urls,
 ].filter((origin, index, origins) => origins.indexOf(origin) === index);
 
 export const backend_url = (process.env.BETTER_AUTH_URL || "http://localhost:3001")

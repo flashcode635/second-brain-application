@@ -36,9 +36,9 @@ A modern web application for organizing and managing your digital content, from 
 
 ### Prerequisites
 
-- Node.js (v18 or higher)
+- Node.js 24
 - pnpm (v9 or higher)
-- MongoDB (local or cloud instance)
+- MongoDB replica set or sharded cluster for Better Auth transactions
 
 ### Setup Instructions
 
@@ -114,6 +114,23 @@ second-brain-application/
     │   ├── store/         # State management
     │   └── App.tsx        # Main application component
     └── package.json       # Frontend dependencies
+```
+
+## Tests
+
+```bash
+pnpm --dir backend test
+pnpm --dir frontend test
+```
+
+The backend tests start a disposable MongoDB instance and use localhost for HTTP requests. Set `MONGOMS_SYSTEM_BINARY` to use an installed `mongod` binary.
+
+## Existing MongoDB installations
+
+After replacing running backend versions that still declare the global `link_1` index, run the migration from the repository root with the deployment's MongoDB connection configured. The migration creates the unique `{ userId, link }` index before dropping the legacy index. It can be rerun and preserves stored cards.
+
+```bash
+pnpm --dir backend migrate:content-index
 ```
 
 ## 📚 API Documentation
@@ -215,7 +232,7 @@ Authentication cookies must be included with the request.
 POST /app/v1/content
 ```
 
-Authentication cookies and the `X-CSRF-Token` header are required.
+Send the session cookie and a JSON body. The API returns `409` if the account has already saved the link.
 
 **Request Body:**
 
@@ -234,13 +251,13 @@ Authentication cookies and the `X-CSRF-Token` header are required.
 DELETE /app/v1/content
 ```
 
-Authentication cookies, the `X-CSRF-Token` header, and `Content-Type: application/json` are required.
+Send the session cookie and a JSON body. Browser origins must match `FRONTEND_URL` or an entry in `EXTRA_FRONTEND_URLS`.
 
 **Request Body:**
 
 ```json
 {
-  "contentId": "string"
+  "id": "MongoDB _id of the saved card"
 }
 ```
 
@@ -252,7 +269,7 @@ Authentication cookies, the `X-CSRF-Token` header, and `Content-Type: applicatio
 POST /app/v1/brain/share
 ```
 
-Authentication cookies, the `X-CSRF-Token` header, and `Content-Type: application/json` are required.
+Send the session cookie and a JSON body.
 
 **Request Body:**
 
@@ -266,9 +283,11 @@ Authentication cookies, the `X-CSRF-Token` header, and `Content-Type: applicatio
 
 ```json
 {
-  "link": "unique_shareable_link"
+  "link": "share_hash"
 }
 ```
+
+Open `/brain/<share_hash>` on the frontend to view the shared cards. Send `{"share":false}` to the same endpoint to revoke sharing.
 
 #### View Shared Content 🔓 (No auth needed)
 

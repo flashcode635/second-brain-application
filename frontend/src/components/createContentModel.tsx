@@ -1,6 +1,7 @@
 // import { useState } from "react"
 import { useRef, useState } from "react"
-import { CATEGORY_OPTIONS, CONTENT } from "../config"
+import { CATEGORY_OPTIONS, CONTENT, type CardProps } from "../config"
+import { resolveContentType } from "../contentUtils"
 import ButtonElement from "./button"
 import { InputField } from "./inputfield"
 import { CancelIcon } from "./svg/cancelicon"
@@ -18,37 +19,7 @@ export interface fieldprops{
 
 const tagsample = ["tag1", "tag2", "tag3"]
 const TAG_MAX_LENGTH = 30
-const domainMap = {
-    twitter: ["x.com", "twitter.com"],
-    linkedIn: ["linkedin.com", "lnkd.in"],
-    youtube: ["youtube.com", "youtu.be"],
-    instagram: ["instagram.com"],
-    reddit: ["reddit.com"],
-} as const
-type ContentType = keyof typeof domainMap
-// links from any other site (blogs, articles, docs, etc.) fall back to "document"
-type DetectedContentType = ContentType | "document"
-
-function getContentType(link: string): ContentType | null {
-    try {
-        const hostname = new URL(link).hostname.toLowerCase()
-        return (Object.entries(domainMap).find(([, domains]) =>
-            domains.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`))
-        )?.[0] as ContentType | undefined) ?? null
-    } catch {
-        return null
-    }
-}
-
-// resolves the type saved to the backend: a known platform, or "document" for any other valid link (e.g. blog posts)
-function resolveContentType(link: string): DetectedContentType | null {
-    try {
-        new URL(link)
-    } catch {
-        return null
-    }
-    return getContentType(link) ?? "document"
-}
+type DetectedContentType = CardProps["type"]
 export interface EditableContentItem {
     _id: string;
     title: string;
@@ -123,8 +94,6 @@ const InputBox: React.FC<InputBoxProps> = ({ onClose, editItem }) => {
             ? [trimmedCategory, ...manualTags.filter(t => t.toLowerCase() !== trimmedCategory.toLowerCase())]
             : manualTags
 
-        // minimal logging removed
-
         const newFieldErrors: { title?: string; link?: string; tags?: string } = {}
         if (!title) newFieldErrors.title = "Title is required"
         if (!link) newFieldErrors.link = "Link is required"
@@ -136,31 +105,12 @@ const InputBox: React.FC<InputBoxProps> = ({ onClose, editItem }) => {
         }
         setFieldErrors({})
 
-        // validate URL properly
-        let contentType: DetectedContentType
-        try {
-            // link parsed in URL object
-            const parsed = new URL(link);
-
-            // ✅ Ensure HTTPS
-            if (parsed.protocol !== 'https:') {
-                setAlertMessage('Please enter an HTTPS URL.');
-                setShowAlert(true);
-                return;
-            }
-
-            // known platforms keep their dedicated type; any other valid link
-            // (blog posts, articles, docs, etc.) is saved as a "document"
-            contentType = getContentType(link) ?? "document"
-
-            // ✅ If all checks passed, proceed
-            // e.g. handleValidLink(link)
-        } catch {
-            setAlertMessage('Please enter a valid URL.');
+        const contentType = resolveContentType(link);
+        if (!contentType || new URL(link).protocol !== 'https:') {
+            setAlertMessage('Please enter a valid HTTPS URL.');
             setShowAlert(true);
             return;
-            }
-
+        }
 
         const payload = {
             title,
@@ -169,7 +119,6 @@ const InputBox: React.FC<InputBoxProps> = ({ onClose, editItem }) => {
             description,
             tags: tags
         }
-        console.log(isEditing ? "Updating content payload:" : "Adding content payload:", payload)
 
         const request = isEditing
             ? api.patch(CONTENT, { id: editItem!._id, ...payload }, { headers: { "Content-Type": "application/json" } })
@@ -177,7 +126,7 @@ const InputBox: React.FC<InputBoxProps> = ({ onClose, editItem }) => {
 
         await request
         .then((res) => {
-            if (res.status === 200) {
+            if (res.status === 200 || res.status === 201) {
                 setAlertMessage(isEditing ? 'Content updated successfully!' : 'Content added successfully!');
                 setShowAlert(true);
                 // CHANGE: Trigger dashboard refresh by calling triggerRefresh()

@@ -11,6 +11,7 @@ export interface CardProps{
    // CHANGE: Added 'document' type to support all content types from backend
    // This allows CardComponent to accept document type in addition to social media types
   type: 'linkedIn' | 'youtube' | 'twitter' | 'instagram' | 'reddit' | 'document';
+  id?: string,
     heading?: string,
   tags?: string[],
     url?: string
@@ -41,6 +42,7 @@ export const GOOGLE_SIGNUP_ENABLED = googleSignupFlag === "true";
 
 export const CONTENT= "/app/v1/content"  // POST/PATCH/DELETE endpoint for content
 export const SETTINGS = "/app/v1/settings"
+export const SHARE_BRAIN = "/app/v1/brain/share"  // POST { share: boolean } -> { link?: hash }
 
 
 

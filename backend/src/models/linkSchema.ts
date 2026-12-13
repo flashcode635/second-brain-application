@@ -7,8 +7,8 @@ export interface ILink {
 
 // sharable link of brain - not users link!!
 const linkSchema = new mongoose.Schema<ILink>({
-  hash: { type: String, required: true },
-  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'users', required: true },
+  hash: { type: String, required: true, index: true },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'users', required: true, index: true },
 }, {
   timestamps: true
 });

@@ -34,6 +34,7 @@ export interface ButtonProps {
   full?: boolean;
   className?: string;
   ariaLabel?: string;
+  disabled?: boolean;
 }
 
 export default function ButtonElement({
@@ -47,6 +48,7 @@ export default function ButtonElement({
   full,
   className: extraClassName,
   ariaLabel,
+  disabled,
 }: ButtonProps) {
   // Combine all class pieces, filtering out any that don't apply.
   const className = [
@@ -61,7 +63,7 @@ export default function ButtonElement({
     .join(" ");
 
   return (
-    <button onClick={onClickfn} className={className} aria-label={ariaLabel}>
+    <button onClick={onClickfn} className={className} aria-label={ariaLabel} disabled={disabled}>
       {startIcon}
       <p>{text}</p>
       {endIcon}

@@ -8,7 +8,8 @@ import "../App.css";
 import SidebarComponent from "../components/sidebarcomponent";
 import { CreateContentModel, type EditableContentItem } from "../components/createContentModel";
 import { useDashboardStore, type ThemeMode } from "../store";
-import { CONTENT, CONTENT_TYPE_OPTIONS, SETTINGS, type CardProps } from "../config";
+import { CONTENT, SETTINGS, SHARE_BRAIN } from "../config";
+import { buildShareUrl, filterDashboardContent } from "../contentUtils";
 import api from "../api";
 import { authClient } from "../authClient";
 import { CustomAlert } from "../components/customAlert";
@@ -16,18 +17,12 @@ import { SettingsPage, type ThemeSyncStatus } from "./settingspage";
 import { ContentTypeFilter } from "../components/contentTypeFilter";
 import { MobileDashboardHeader, MobileDashboardSpaces } from "../components/mobileDashboardNavigation";
 
-interface ContentItem {
-  _id: string;
-  type: CardProps["type"];
-  title: string;
-  link: string;
-  description?: string;
-  tags?: string[];
-}
+type ContentItem = EditableContentItem;
 interface ShareResponse {
   link?: string;
   message: string;
 }
+type ShareAlert = ShareResponse & { isError?: boolean };
 type AccountSettingsResponse = {
   theme: ThemeMode;
   hasSavedTheme: boolean;
@@ -57,8 +52,9 @@ function DashboardContent() {
   const [content, setContent] = useState<ContentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [contentLoadFailed, setContentLoadFailed] = useState(false);
-  const [alertMessage, setAlertMessage] = useState<ShareResponse>({ message: "" });
-  const [showAlert, setShowAlert] = useState(false);
+  const [shareAlert, setShareAlert] = useState<ShareAlert | null>(null);
+  const [sharePending, setSharePending] = useState(false);
+  const shareRequest = useRef(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [contentType, setContentType] = useState<ContentItem["type"] | "all">("all");
   const [showContentTypeFilter, setShowContentTypeFilter] = useState(true);
@@ -131,22 +127,10 @@ function DashboardContent() {
     }
   }
 
-  const filteredContent = useMemo(() => {
-    const query = searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
-    const category = selectedCategory.toLowerCase();
-
-    return content.filter((item) => {
-      if (contentType !== "all" && item.type !== contentType) return false;
-      const tags = (item.tags ?? []).map((tag) => tag.trim().toLowerCase());
-      if (category !== "all" && !tags.includes(category)) return false;
-
-      if (query.length === 0) return true;
-      const haystack = [item.title, item.description, item.link, item.type, CONTENT_TYPE_OPTIONS[item.type], ...tags]
-        .join(" ")
-        .toLowerCase();
-      return query.every((term) => haystack.includes(term));
-    });
-  }, [content, searchQuery, selectedCategory, contentType]);
+  const filteredContent = useMemo(
+    () => filterDashboardContent(content, searchQuery, selectedCategory, contentType),
+    [content, searchQuery, selectedCategory, contentType]
+  );
 
   function clearFilters() {
     setSearchQuery("");
@@ -180,24 +164,30 @@ function DashboardContent() {
     }
   }, []);
 
-  const shareContent = useCallback(async () => {
-    const FrontendURL = import.meta.env.VITE_FRONTEND_URL || "http://localhost:5173";
-    
+  async function updateSharing(share: boolean) {
+    if (shareRequest.current) return;
+    shareRequest.current = true;
+    setSharePending(true);
     try {
-      const response = await api.post<{ link: string }>("/app/v1/brain/share", { share: true });
-
-      const link = response.data.link;
-      const brainURL = `${FrontendURL}/brain/${link}`;
-      
-      setShowAlert(true);
-      setAlertMessage({ message: `Share link created
-      ` , link: brainURL });
-    } catch (error) {
-      console.error("Error sharing content:", error);
-      setShowAlert(true);
-      setAlertMessage({ message: "Failed to create share link. Please try again." });
+      const { data } = await api.post<ShareResponse>(SHARE_BRAIN, { share });
+      if (share) {
+        if (!data.link) throw new Error("Missing share link");
+        const origin = import.meta.env.VITE_FRONTEND_URL || window.location.origin;
+        setShareAlert({ message: "Your share link is ready", link: buildShareUrl(origin, data.link) });
+      } else {
+        setShareAlert({ message: "Sharing stopped. The old link has been revoked." });
+      }
+    } catch {
+      setShareAlert((current) => ({
+        message: share ? "Couldn’t get a share link. Please try again." : "Couldn’t stop sharing. Please try again.",
+        link: current?.link,
+        isError: true,
+      }));
+    } finally {
+      shareRequest.current = false;
+      setSharePending(false);
     }
-  }, []);
+  }
 
   useEffect(() => {
     fetchContent();
@@ -219,12 +209,18 @@ function DashboardContent() {
         )}
       </div>
       {/* alert */}
-        <CustomAlert message={alertMessage.message}
-            link={alertMessage.link}
-          isError={!alertMessage.message.includes("created")}
-                    isVisible={showAlert}
-                    onClose={() => setShowAlert(false)}
-                />
+        {shareAlert && (
+          <CustomAlert
+            message={shareAlert.message}
+            link={shareAlert.link}
+            isError={shareAlert.isError ?? false}
+            isVisible
+            onClose={() => setShareAlert(null)}
+            actionLabel={shareAlert.link ? "Stop sharing" : undefined}
+            actionPending={sharePending}
+            onAction={() => void updateSharing(false)}
+          />
+        )}
         {/* create content model */}
         <div className="h-auto w-auto">
             <CreateContentModel
@@ -244,7 +240,7 @@ function DashboardContent() {
           <main className="theme-page dashboard-page min-w-0 flex-1 px-5 pb-24 sm:px-8 md:pb-10">
 
               <div className="mx-auto w-full max-w-270">
-                  <MobileDashboardHeader onShare={shareContent} />
+                  <MobileDashboardHeader onShare={() => void updateSharing(true)} />
 
                   <div className="flex flex-wrap items-center gap-2 pt-4 pb-3.5 sm:gap-3 md:py-4">
                       <label className="theme-input dashboard-search flex min-w-0 flex-1 basis-24 items-center gap-2 rounded-xl px-3.5 py-3 md:rounded-lg md:px-3 md:py-2">
@@ -274,7 +270,7 @@ function DashboardContent() {
                               className="action-press dashboard-action border border-border"
                               ariaLabel="Share link"
                               text="Share"
-                              onClickfn={shareContent}
+                              onClickfn={() => void updateSharing(true)}
                               startIcon={<ShareIcon />}
                           />
                       </div>
@@ -328,6 +324,7 @@ function DashboardContent() {
                             filteredContent.map((item) => (
                                 <CardComponent
                                     key={item._id}
+                                    id={item._id}
                                     type={item.type}
                                     heading={item.title}
                                     tags={item.tags || []}

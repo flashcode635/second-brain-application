@@ -1,118 +1,70 @@
-// Frontend Component
 import { useEffect, useState } from 'react';
 import api from '../../api';
+import { authClient } from '../../authClient';
 import type { EmbeddingProps } from '../../config';
+import { resolveContentType } from '../../contentUtils';
 
-export type metaData = {
-    success: boolean;
-    provider: string;
-    postId: string | null | undefined;
-    title: string;
-    author: string;
-    embedUrl: string | null;
-    originalUrl: string;
-}
+type LinkedInPreview = {
+  title: string;
+  author: string;
+  embedUrl: string | null;
+  originalUrl: string;
+};
 
-export const LinkedInEmbedding = ({ url }: EmbeddingProps) => {
-  const [preview, setPreview] = useState<metaData | null>(null);
-  const [loading, setLoading] = useState(false);
+export const LinkedInEmbedding = ({ url, title }: EmbeddingProps & { title?: string }) => {
+  const { data: session } = authClient.useSession();
+  const signedIn = Boolean(session?.user);
+  const href = resolveContentType(url) === 'linkedIn' ? new URL(url).href : null;
+  const [preview, setPreview] = useState<LinkedInPreview | null>(null);
   const [showIframe, setShowIframe] = useState(false);
 
   useEffect(() => {
-    if (!url) {
-      setPreview(null);
-      return;
-    }
+    if (!href || !signedIn) return;
+    const controller = new AbortController();
+    void api.get<LinkedInPreview>('/api/linkedinpreview', { params: { url: href }, signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setPreview(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPreview(null);
+      });
+    return () => controller.abort();
+  }, [href, signedIn]);
 
-    let cancelled = false;
-    setLoading(true);
-    setShowIframe(false);
+  if (!href) return <p className="p-3 text-sm text-text-secondary">No valid LinkedIn link.</p>;
 
-    const generatePreview = async () => {
-      try {
-        const res = await api.get('/api/linkedinpreview', { params: { url } });
-        const data = res.data;
-        if (!cancelled) {
-          setPreview(data);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setPreview(null);
-          console.error('Error fetching LinkedIn preview:', error);
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    };
-
-    void generatePreview();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [url]);
+  const metadata = signedIn ? preview : null;
+  const postId = href.match(/(?:activity-|urn:li:activity:|urn:li:share:)(\d+)/)?.[1];
+  const embedUrl = metadata?.embedUrl ?? (postId ? `https://www.linkedin.com/embed/feed/update/urn:li:activity:${postId}` : null);
 
   return (
-    <div className="w-60 h-51.75 overflow-hidden p-1 mx-auto">
-      {loading && <p className="text-sm text-text-muted">Loading LinkedIn preview...</p>}
-
-      {/* PREVIEW CARD YAHAN DIKHEGA */}
-      {preview && preview.success && (
-        <div className="h-full w-full border border-border rounded-lg shadow-sm
-        overflow-hidden">
-          
-          {/* 1. The Rich Card (Guaranteed to work) */}
-          <div className="p-4 theme-surface h-full overflow-hidden">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="theme-muted-surface
-               text-text-primary text-xs font-semibold
-               px-2.5 py-0.5 rounded">
-                Post
-              </span>
-              <span className="text-text-muted text-sm">{preview.author}</span>
-            </div>
-            <h3 className="text-sm font-semibold text-text-primary mb-1 truncate">
-              {preview.title}
-            </h3>
-            <p className="text-xs text-text-muted mb-2 line-clamp-2">
-              Preview restricted by LinkedIn. Click below to open.
-            </p>
-            <div className="flex gap-1 overflow-hidden">
-              <a href={preview.originalUrl} target="_blank" rel="noopener noreferrer" className="text-xs theme-muted-surface hover:bg-hover px-2 py-1 rounded font-medium truncate">
-                Open on LinkedIn
-              </a>
-              {preview.embedUrl && (
-                <button 
-                  onClick={() => setShowIframe(!showIframe)}
-                  className="text-xs theme-muted-surface text-text-primary hover:bg-hover px-2
-                   py-1 rounded font-medium whitespace-nowrap"
-                >
-                  {showIframe ? "Hide Iframe" : "Try Iframe Embed"}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* 2. Experimental Iframe (Toggle) */}
-          {showIframe && preview.embedUrl && (
-              <div className="border-t border-border theme-muted-surface p-1">
-               <iframe 
-                 src={preview.embedUrl} 
-                height="185" 
-                width="200" 
-                 frameBorder="0" 
-                 allow="encrypted-media" 
-                 allowFullScreen 
-                 title="Embedded LinkedIn Post"
-                 className="rounded w-50 h-46.25"
-               ></iframe>
-            </div>
+    <div className="theme-surface mx-auto flex h-51.75 w-60 flex-col overflow-hidden rounded-lg border border-border p-4 shadow-sm">
+      {!showIframe && (
+        <div>
+          <p className="mb-2 truncate text-sm text-text-muted">{metadata?.author ?? "LinkedIn"}</p>
+          {metadata?.title && metadata.title !== title && (
+            <p className="mb-2 truncate text-sm font-semibold text-text-primary">{metadata.title}</p>
           )}
-
         </div>
+      )}
+      <div className="mb-2 flex flex-wrap gap-1">
+        <a href={metadata?.originalUrl ?? href} target="_blank" rel="noopener noreferrer" className="theme-muted-surface rounded px-2 py-1 text-xs font-medium hover:bg-hover">
+          Open on LinkedIn
+        </a>
+        {embedUrl && (
+          <button
+            type="button"
+            onClick={() => setShowIframe((visible) => !visible)}
+            aria-expanded={showIframe}
+            className="theme-muted-surface rounded px-2 py-1 text-xs font-medium text-text-primary hover:bg-hover"
+          >
+            {showIframe ? "Hide embed" : "Show embed"}
+          </button>
+        )}
+      </div>
+      {showIframe && embedUrl && (
+        <iframe src={embedUrl} allow="encrypted-media" allowFullScreen title="Embedded LinkedIn post" className="min-h-0 w-full flex-1 rounded" />
       )}
     </div>
   );
-}
+};

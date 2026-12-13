@@ -2,14 +2,22 @@ import api from "../api";
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { CardComponent } from "../components/card";
+import type { EditableContentItem } from "../components/createContentModel";
+import axios from "axios";
+
+interface SharedBrain {
+    username?: string;
+    content: EditableContentItem[];
+}
 
 export default function BrainPage() {
     const { link } = useParams<{ link: string }>();
-    const [data, setData] = useState<any>(null);
+    const [data, setData] = useState<SharedBrain | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    useEffect(() => { 
+    useEffect(() => {
+        const controller = new AbortController();
         async function fetchData() {
             if (!link) {
                 setError("No link provided");
@@ -19,18 +27,21 @@ export default function BrainPage() {
 
             try {
                 setLoading(true);
-                const response = await api.get(`/app/v1/brain/${link}`);
-                setData(response.data);
-                console.log("Brain page data:", response.data);
+                setError(null);
+                const response = await api.get<SharedBrain>(`/app/v1/brain/${encodeURIComponent(link)}`, { signal: controller.signal });
+                if (!controller.signal.aborted) setData(response.data);
             } catch (error) {
-                console.error("Error fetching brain page data:", error);
-                setError("Failed to load brain page data");
+                if (!controller.signal.aborted) {
+                    const missing = axios.isAxiosError(error) && error.response?.status === 404;
+                    setError(missing ? "This share link is no longer available." : "Failed to load brain page data");
+                }
             } finally {
-                setLoading(false);
+                if (!controller.signal.aborted) setLoading(false);
             }
         }
 
-        fetchData();
+        void fetchData();
+        return () => controller.abort();
     }, [link]);
     
     return (
@@ -44,7 +55,7 @@ export default function BrainPage() {
 }
 // page component defination
 interface PageProps {
-    data: any;
+    data: SharedBrain | null;
     loading: boolean;
     error: string | null;
 }
@@ -87,7 +98,7 @@ const Page = ({ data, loading, error }: PageProps) => {
 
               <div className="grid grid-cols-1 lg:grid-cols-3 sm:grid-cols-2 gap-5">
                   {data.content && data.content.length > 0 ? (
-                      data.content.map((item: any) => (
+                      data.content.map((item) => (
                           <CardComponent 
                               key={item._id} 
                               type={item.type}
